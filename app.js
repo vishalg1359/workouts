@@ -424,6 +424,7 @@ function initRange() {
 }
 
 const fmt = (d, o) => d.toLocaleDateString(undefined, o);
+const fmtTime = (ts) => (ts ? new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '');
 // A past day with nothing logged is a rest day, whatever it was named.
 function isRestDay(key, day) {
   if (day && day.entries.length) return false;
@@ -462,7 +463,10 @@ const isPast = (key) => key < todayKey();
 const isLocked = (key) => key !== todayKey();
 function renderReadOnlyEntry(entry) {
   return h('div', { class: 'ex-wrap' }, h('div', { class: 'ex done' },
-    h('div', { class: 'ex-head' }, entryIcon(entry), h('span', { class: 'ename' }, entry.name)),
+    h('div', { class: 'ex-head' },
+      entryIcon(entry),
+      h('span', { class: 'ename' }, entry.name),
+      entry.addedAt ? h('span', { class: 'etime' }, fmtTime(entry.addedAt)) : null),
     h('div', { class: 'sets' }, entry.sets.map(doneSummary).filter(Boolean).map((t) => h('div', { class: 'set-text' }, t))),
     entry.details ? h('div', { class: 'edetails' }, entry.details) : null));
 }
@@ -471,7 +475,8 @@ function renderEntry(key, entry, editable) {
   const done = isDone(key, entry);
   const head = h('div', { class: 'ex-head' },
     entryIcon(entry),
-    h('button', { class: 'ename', onclick: () => openEntryEditor(key, entry.id) }, entry.name));
+    h('button', { class: 'ename', onclick: () => openEntryEditor(key, entry.id) }, entry.name),
+    entry.addedAt ? h('span', { class: 'etime' }, fmtTime(entry.addedAt)) : null);
   const rows = done
     ? entry.sets.map(doneSummary).filter(Boolean).map((t) => h('button', { class: 'set-text', onclick: () => openEntryEditor(key, entry.id) }, t))
     : entry.sets.map((spec, i) => h('div', { class: 'set' },
@@ -664,7 +669,8 @@ function openDaySheet(key) {
   openSheet(fmt(dateOf(key), { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }),
     fieldDiv('Day type', dayTypeButton(key, day)),
     entries.length ? h('div', {}, entries.map((e) => h('div', { class: 'choice', onclick: () => openEntryEditor(key, e.id) },
-      icon(e), h('div', { class: 'grow' }, h('div', { class: 'cname' }, e.name),
+      icon(e), h('div', { class: 'grow' },
+        h('div', { class: 'chead' }, h('div', { class: 'cname' }, e.name), e.addedAt ? h('span', { class: 'etime' }, fmtTime(e.addedAt)) : null),
         e.sets.map(doneSummary).filter(Boolean).map((t) => h('div', { class: 'set-text' }, t)))))) : h('p', { class: 'hint' }, 'Nothing logged.'),
     h('button', { class: 'btn primary', onclick: () => openExercisePicker(key) }, '+ Add exercise'));
 }
@@ -1213,7 +1219,7 @@ function openExercisePicker(key) {
 }
 
 function addToDay(key, ex) {
-  const entry = { id: uid(), exerciseId: ex.id, name: ex.name, image: ex.image || '', sets: [cloneSpec(ex.spec)] };
+  const entry = { id: uid(), exerciseId: ex.id, name: ex.name, image: ex.image || '', sets: [cloneSpec(ex.spec)], addedAt: Date.now() };
   if (ex.icon) entry.icon = ex.icon;
   if (ex.details) entry.details = ex.details;
   ensureDay(key).entries.push(entry);
@@ -1611,6 +1617,7 @@ function openHistory(ex) {
   };
   rows.replaceChildren(...logs.map(({ key, day, entry }) => h('div', { class: 'hrow', 'data-key': key },
     h('div', { class: 'hdate' }, fmt(dateOf(key), { weekday: 'short', month: 'short', day: 'numeric', year: dateOf(key).getFullYear() === today().getFullYear() ? undefined : 'numeric' }),
+      entry.addedAt ? h('span', { class: 'hday' }, ` · ${fmtTime(entry.addedAt)}`) : null,
       day.name.trim() ? h('span', { class: 'hday' }, ` · ${day.name}`) : null),
     entry.sets.map(doneSummary).filter(Boolean).map((t) => h('div', { class: 'set-text' }, t)))));
   if (allMetrics.length) draw();
