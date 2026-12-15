@@ -138,6 +138,27 @@ function seedStarters() {
     state.units = state.units.filter((u) => u !== 'sets');
     state.seed = 9; save();
   }
+  if (state.seed < 10) {
+    const customIcons = {
+      'intuitive stretching': 'icons/intuitive-stretch.svg',
+      'back stretching': 'icons/back-stretch.svg',
+      'lying leg press': 'icons/lying-legpress.svg',
+      'glute bridge': 'icons/glute-bridge.svg',
+      'biking': 'icons/biking.svg',
+      'basketball': 'icons/basketball.svg',
+      'back extension': 'icons/back-ext.svg',
+    };
+    const byId = new Map();
+    for (const ex of state.exercises) {
+      const f = customIcons[ex.name.trim().toLowerCase()];
+      if (f && !ex.image) { ex.icon = f; byId.set(ex.id, f); }
+    }
+    for (const d of Object.values(state.days)) for (const en of d.entries || []) {
+      const f = byId.get(en.exerciseId) || customIcons[(en.name || '').trim().toLowerCase()];
+      if (f && !en.image) en.icon = f;
+    }
+    state.seed = 10; save();
+  }
 }
 function seedV1() {
   const w = weightUnit();
@@ -442,8 +463,8 @@ const fmtTime = (ts) => (ts ? new Date(ts).toLocaleTimeString(undefined, { hour:
 function fmtTimeRange(entry) {
   const a = fmtTime(entry.addedAt), b = fmtTime(entry.doneAt);
   if (!a && !b) return '';
-  if (!a) return b;
-  if (!b) return a;
+  if (!a) return `– ${b}`;
+  if (!b) return `${a} –`;
   const ma = a.match(/^(.*?)(\s*[AP]M)$/i), mb = b.match(/^(.*?)(\s*[AP]M)$/i);
   if (ma && mb && ma[2].trim().toUpperCase() === mb[2].trim().toUpperCase()) return `${ma[1]} – ${b}`;
   return `${a} – ${b}`;
