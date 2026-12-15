@@ -147,6 +147,17 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .ex .ename { flex: 1; min-width: 0; text-align: left; font-size: 16px; font-weight: 700; }
 .etime { font-size: 12px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; white-space: nowrap; }
 .chead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.trow { display: flex; gap: 10px; }
+.tbox { flex: 1; min-width: 0; }
+.tlbl { display: block; font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 4px; }
+.tctl { display: flex; align-items: center; gap: 4px; }
+.tctl input[type="time"] {
+  flex: 1; min-width: 0; font-size: 16px; padding: 9px 10px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg2); color: var(--fg); outline: 0;
+  box-sizing: border-box;
+}
+.tctl input[type="time"]:focus { border-color: var(--accent); }
+.tclr { color: var(--muted); font-size: 20px; width: 28px; height: 36px; flex: none; display: grid; place-items: center; }
 .ex-actions { display: flex; align-items: center; gap: 14px; margin-top: 2px; }
 .done-btn { font-size: 13px; font-weight: 700; color: var(--ink); padding: 3px 12px; border-radius: 999px; border: 1.5px solid color-mix(in srgb, var(--ink) 45%, transparent); }
 .set-text { text-align: left; }
