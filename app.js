@@ -429,7 +429,7 @@ function fmtTimeRange(entry) {
   const a = fmtTime(entry.addedAt), b = fmtTime(entry.doneAt);
   if (!a && !b) return '';
   if (!a) return b;
-  if (!b || a === b) return a;
+  if (!b) return a;
   const ma = a.match(/^(.*?)(\s*[AP]M)$/i), mb = b.match(/^(.*?)(\s*[AP]M)$/i);
   if (ma && mb && ma[2].trim().toUpperCase() === mb[2].trim().toUpperCase()) return `${ma[1]}–${b}`;
   return `${a}–${b}`;
