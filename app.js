@@ -445,8 +445,8 @@ function fmtTimeRange(entry) {
   if (!a) return b;
   if (!b) return a;
   const ma = a.match(/^(.*?)(\s*[AP]M)$/i), mb = b.match(/^(.*?)(\s*[AP]M)$/i);
-  if (ma && mb && ma[2].trim().toUpperCase() === mb[2].trim().toUpperCase()) return `${ma[1]}–${b}`;
-  return `${a}–${b}`;
+  if (ma && mb && ma[2].trim().toUpperCase() === mb[2].trim().toUpperCase()) return `${ma[1]} – ${b}`;
+  return `${a} – ${b}`;
 }
 function tsToTimeVal(ts) {
   if (!ts) return '';
