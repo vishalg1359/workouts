@@ -155,7 +155,18 @@ function seedV1() {
   for (const j of ['in', '−']) if (!state.joins.includes(j)) state.joins.push(j);
   state.seed = 1;
 }
-function save() { localStorage.setItem(STORE_KEY, JSON.stringify(state)); markDirty(); }
+let saveTimer = null;
+function save() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  markDirty();
+}
+function saveSoon() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 250);
+}
+window.addEventListener('pagehide', () => { if (saveTimer) save(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer) save(); });
 
 // GitHub backup settings live in their own key so exports never contain the access key.
 const CLOUD_KEY = 'workouts.cloud';
@@ -329,14 +340,17 @@ function valueInput(block, onChange) {
 
 // Inline blocks on a logged entry: fill in numbers, switch units.
 function specInline(spec, onChange) {
-  return h('div', { class: 'spec' }, spec.map((b, i) => [
-    i > 0 && b.join ? (SIGNS[b.join]
-      ? h('button', { class: 'jw sign', 'aria-label': 'Switch plus / minus', onclick: (e) => { b.join = SIGNS[b.join]; e.currentTarget.textContent = b.join; onChange(); } }, b.join)
-      : h('span', { class: 'jw' }, b.join)) : null,
-    h('span', { class: 'tile' },
-      PREFIX_UNITS.has(b.unit) ? h('span', { class: 'ulabel pre' }, b.unit) : null,
-      numField(b, onChange),
-      !PREFIX_UNITS.has(b.unit) && b.unit ? h('span', { class: 'ulabel' }, b.unit) : null)]));
+  return h('div', { class: 'spec' }, spec.map((b, i) => {
+    const nf = numField(b, onChange);
+    return [
+      i > 0 && b.join ? (SIGNS[b.join]
+        ? h('button', { class: 'jw sign', 'aria-label': 'Switch plus / minus', onclick: (e) => { b.join = SIGNS[b.join]; e.currentTarget.textContent = b.join; onChange(); } }, b.join)
+        : h('span', { class: 'jw' }, b.join)) : null,
+      h('span', { class: 'tile', onclick: (e) => { if (e.target !== nf) openPad(nf); } },
+        PREFIX_UNITS.has(b.unit) ? h('span', { class: 'ulabel pre' }, b.unit) : null,
+        nf,
+        !PREFIX_UNITS.has(b.unit) && b.unit ? h('span', { class: 'ulabel' }, b.unit) : null)];
+  }));
 }
 
 // Block builder used in the exercise form and entry editor.
@@ -506,9 +520,15 @@ function renderEntry(key, entry, editable) {
     ? entry.sets.map(doneSummary).filter(Boolean).map((t) => h('button', { class: 'set-text', onclick: () => openEntryEditor(key, entry.id) }, t))
     : entry.sets.map((spec, i) => h('div', { class: 'set' },
         entry.sets.length > 1 ? h('span', { class: 'sn' }, String(i + 1)) : null,
-        specInline(spec, save),
+        specInline(spec, saveSoon),
         entry.sets.length > 1 ? h('button', { class: 'x', 'aria-label': 'Remove set',
-          onclick: () => { entry.sets.splice(i, 1); save(); refreshDay(key); } }, '×') : null));
+          onclick: () => {
+            const hadPad = padField && padField.closest(`.ex-wrap[data-eid="${entry.id}"]`);
+            entry.sets.splice(i, 1);
+            save();
+            refreshEntry(key, entry);
+            if (hadPad && (!padField || !padField.isConnected)) closePad();
+          } }, '×') : null));
   const exEl = h('div', { class: `ex${done ? ' done' : ''}` }, head,
     h('div', { class: 'sets' }, rows,
       !done && !entry.sets.some((st) => st.length) ? h('div', { class: 'ex-actions' },
@@ -516,9 +536,9 @@ function renderEntry(key, entry, editable) {
           const last = entry.sets[entry.sets.length - 1] || [];
           entry.sets.push(blankSpec(last));
           save();
-          refreshDay(key);
+          refreshEntry(key, entry);
         } }, '+ Row'),
-        h('button', { class: 'done-btn', onclick: () => { entry.done = true; entry.doneAt = Date.now(); save(); refreshDay(key); } }, 'Done')) : null),
+        h('button', { class: 'done-btn', onclick: () => { entry.done = true; entry.doneAt = Date.now(); save(); refreshEntry(key, entry); } }, 'Done')) : null),
     entry.details ? h('div', { class: 'edetails' }, entry.details) : null);
   const remove = () => {
     const day = getDay(key);
@@ -564,7 +584,7 @@ function swipeable(wrap, el, onRight) {
     if (openSwipe && openSwipe !== wrap) closeOpenSwipe();
     x0 = e.clientX; y0 = e.clientY; dx = 0; mode = null; id = e.pointerId;
     base = openSwipe === wrap ? -OPEN : 0;
-    wrap.classList.remove('anim');
+    if (wrap.classList.contains('anim')) wrap.classList.remove('anim');
   });
   el.addEventListener('pointermove', (e) => {
     if (e.pointerId !== id) return;
@@ -704,13 +724,25 @@ function openDaySheet(key) {
 }
 // After editing something on a past day, go back to that day's sheet instead of closing.
 const afterDayEdit = (key) => { save(); refreshDay(key); if (todayTabActive() && key === dayViewKey()) closeSheet(); else openDaySheet(key); };
+function refreshEntry(key, entry) {
+  const todayRoot = document.getElementById('today');
+  const tOld = todayRoot && todayRoot.querySelector(`.day[data-key="${key}"] .ex-wrap[data-eid="${entry.id}"]`);
+  if (tOld) tOld.replaceWith(renderEntry(key, entry, true));
+  const fDay = feedEl.querySelector(`[data-key="${key}"]`);
+  if (fDay) {
+    const fOld = fDay.querySelector(`.ex-wrap[data-eid="${entry.id}"]`);
+    if (fOld) fOld.replaceWith(renderEntry(key, entry, !isLocked(key)));
+    else fDay.replaceWith(renderDay(key));
+  }
+}
 function refreshDay(key) {
-  keepAnchor(() => {
+  const replaceFeed = () => {
     const old = feedEl.querySelector(`[data-key="${key}"]`);
     if (old) old.replaceWith(renderDay(key));
-  });
+  };
+  if (logActive()) keepAnchor(replaceFeed); else replaceFeed();
   if (key === dayViewKey()) renderToday();
-  if (calMode === 'grid') renderMonthGrid();
+  if (logActive() && calMode === 'grid') renderMonthGrid();
   if (padField && !padField.isConnected) closePad();
 }
 
@@ -939,7 +971,7 @@ function renderToday() {
   root.replaceChildren(renderDay(key, true), last || '');
   syncWelcome();
   renderTodayType();
-  sizeTodayBox();
+  if (!document.body.classList.contains('pad-open')) sizeTodayBox();
 }
 function syncWelcome() {
   const root = document.getElementById('today');
@@ -1065,6 +1097,11 @@ function openSheet(title, ...content) {
 }
 let sheetAnchor = null;
 let restoreTimer = null;
+let restoreRaf = 0;
+function cancelRestore() {
+  if (restoreRaf) { cancelAnimationFrame(restoreRaf); restoreRaf = 0; }
+  clearTimeout(restoreTimer);
+}
 function closeSheet() {
   sheet.hidden = true;
   backdrop.hidden = true;
@@ -1074,8 +1111,8 @@ function closeSheet() {
   sheetAnchor = null;
   if (!a) return;
   // The iPhone keyboard can shift the page while it closes, so restore again once it has settled.
-  requestAnimationFrame(() => { restoreAnchor(a); checkSentinels(); });
-  clearTimeout(restoreTimer);
+  cancelRestore();
+  restoreRaf = requestAnimationFrame(() => { restoreRaf = 0; restoreAnchor(a); checkSentinels(); });
   restoreTimer = setTimeout(() => restoreAnchor(a), 450);
 }
 
@@ -1250,13 +1287,13 @@ function addToDay(key, ex) {
   const entry = { id: uid(), exerciseId: ex.id, name: ex.name, image: ex.image || '', sets: [cloneSpec(ex.spec)], addedAt: Date.now() };
   if (ex.icon) entry.icon = ex.icon;
   if (ex.details) entry.details = ex.details;
+  const inline = todayTabActive() && key === dayViewKey();
+  entry.done = !inline;
   ensureDay(key).entries.push(entry);
   save();
-  const inline = todayTabActive() && key === dayViewKey();
-  if (!inline) { entry.done = true; refreshDay(key); openEntryEditor(key, entry.id); return; }
-  entry.done = false;
-  save();
+  if (!inline) { refreshDay(key); openEntryEditor(key, entry.id); return; }
   closeSheet();
+  cancelRestore();
   refreshDay(key);
   const blank = document.querySelector('#today .ex-wrap:last-child .nf');
   if (blank && !blank.textContent) openPad(blank);
@@ -1969,7 +2006,12 @@ let padField = null;
 let padFresh = false;
 const numPad = h('div', { class: 'numpad', hidden: true });
 const padLabel = h('span', { class: 'np-label' });
-function padKey(label, fn, cls = '') { return h('button', { class: `np-key ${cls}`, onclick: fn }, label); }
+function padKey(label, fn, cls = '', onClick = false) {
+  return h('button', {
+    class: `np-key ${cls}`,
+    ...(onClick ? { onclick: fn } : { onpointerdown: (e) => { e.preventDefault(); fn(); } }),
+  }, label);
+}
 numPad.append(
   h('div', { class: 'np-top' }, padLabel, h('button', { class: 'np-done', 'aria-label': 'Hide keypad', onclick: () => closePad() }, '⌄')),
   h('div', { class: 'np-grid' },
@@ -1977,7 +2019,7 @@ numPad.append(
     padKey('⌫', () => padBack(), 'np-back'),
     padKey('Next', () => padNext(), 'np-act np-next'),
     padKey('+ Row', () => padAddSet(), 'np-act'),
-    padKey('Done', () => padMarkDone(), 'np-act ok')));
+    padKey('Done', () => padMarkDone(), 'np-act ok', true)));
 document.body.append(numPad);
 function setPadValue(v) {
   const b = padField._block;
@@ -2016,8 +2058,8 @@ function padAddSet() {
   const p = padEntry();
   if (!p) return;
   p.entry.sets.push(blankSpec(p.entry.sets[p.entry.sets.length - 1] || []));
-  save();
-  refreshDay(p.key);
+  saveSoon();
+  refreshEntry(p.key, p.entry);
   const sets = p.box.querySelectorAll(`.day[data-key="${p.key}"] .ex-wrap[data-eid="${p.entry.id}"] .set`);
   const first = sets.length && sets[sets.length - 1].querySelector('.nf');
   if (first) openPad(first);
@@ -2029,41 +2071,46 @@ function padMarkDone() {
   p.entry.doneAt = Date.now();
   closePad();
   save();
-  refreshDay(p.key);
+  refreshEntry(p.key, p.entry);
 }
 function openPad(field) {
-  clearTimeout(restoreTimer);
+  cancelRestore();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  const wasOpen = !numPad.hidden;
   if (padField) padField.classList.remove('active');
   padField = field;
   padFresh = true;
   field.classList.add('active');
   padLabel.textContent = field._block.unit || '';
-  numPad.hidden = false;
-  document.body.classList.add('pad-open');
-  // Fit the whole day (date to last exercise) between the top bar and the pad; if it's too tall, fit this exercise; else this field.
-  requestAnimationFrame(() => {
+  if (!wasOpen) {
+    numPad.hidden = false;
+    document.body.classList.add('pad-open');
+  }
+  const ensureVisible = () => {
+    if (padField !== field || !field.isConnected) return;
     const top = topInset() + 8;
     const bottom = numPad.getBoundingClientRect().top - 12;
-    const fr = field.getBoundingClientRect();
-    const day = field.closest('.day');
-    const ex = field.closest('.ex-wrap');
-    const candidates = [day && day.getBoundingClientRect(), ex && ex.getBoundingClientRect(), fr].filter(Boolean);
-    const box = candidates.find((r) => r.height <= bottom - top && r.top <= fr.top && r.bottom >= fr.bottom) || fr;
+    const row = field.closest('.set') || field;
+    const r = row.getBoundingClientRect();
+    // Already comfortably visible: never jump or scroll the page.
+    if (r.top >= top && r.bottom <= bottom) return;
     let delta = 0;
-    if (box.bottom > bottom) delta = box.bottom - bottom;
-    if (box.top - delta < top) delta = box.top - top;
+    if (r.bottom > bottom) delta = r.bottom - bottom + 12;
+    if (r.top - delta < top) delta = r.top - top;
     if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: 'smooth' });
-  });
+  };
+  if (wasOpen) ensureVisible();
+  else requestAnimationFrame(ensureVisible);
 }
 function closePad() {
+  if (saveTimer) save();
   if (padField) padField.classList.remove('active');
   padField = null;
   numPad.hidden = true;
   document.body.classList.remove('pad-open');
 }
 document.addEventListener('pointerdown', (e) => {
-  if (!padField || numPad.contains(e.target) || e.target.closest('.nf')) return;
+  if (!padField || numPad.contains(e.target) || e.target.closest('.tile, .nf')) return;
   closePad();
 }, true);
 
@@ -2114,6 +2161,4 @@ if ('serviceWorker' in navigator) {
   }).catch(() => {});
 }
 
-const refreshDayBase = refreshDay;
-refreshDay = (...args) => { const r = refreshDayBase(...args); if (todayTabActive()) syncWelcome(); renderTodayType(); if (todayTabActive() && !document.body.classList.contains("pad-open")) sizeTodayBox(); return r; };
 try { if (localStorage.getItem('workouts.calMode') === 'grid') setCalMode('grid', true); } catch (_) {}

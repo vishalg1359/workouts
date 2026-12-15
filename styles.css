@@ -143,7 +143,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .ex-editbg { left: 0; width: 100%; justify-content: flex-start; padding-left: 18px; background: var(--accent); box-sizing: border-box; }
 .ex-wrap.sw-l .ex-del, .ex-wrap.sw-r .ex-editbg { display: flex; }
 .ex-wrap.sw-l > .ex, .ex-wrap.sw-r > .ex { background: var(--bg); }
-.ex-head { display: flex; align-items: center; gap: 10px; }
+.ex-head { display: flex; align-items: center; gap: 10px; padding-right: 10px; }
 .ex .ename { flex: 1; min-width: 0; text-align: left; font-size: 16px; font-weight: 700; }
 .etime { font-size: 12px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; white-space: nowrap; }
 .chead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -605,7 +605,7 @@ html, body { min-height: 100%; }
 .np-act:active { background: color-mix(in srgb, var(--accent) 85%, black); }
 
 /* ---------- Finish layer: one consistent system for type, surfaces and spacing ---------- */
-body { background: radial-gradient(120% 340px at 50% -60px, var(--glow), transparent 70%) no-repeat, var(--bg); background-attachment: fixed; -webkit-font-smoothing: antialiased; }
+body { background: radial-gradient(120% 340px at 50% -60px, var(--glow), transparent 70%) no-repeat, var(--bg); -webkit-font-smoothing: antialiased; }
 .topbar { background: transparent; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
 .topbar h1, .day-title { font-size: 26px; font-weight: 700; letter-spacing: -0.025em; }
 .today-type .daytype { font-weight: 700; }
