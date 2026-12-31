@@ -1634,7 +1634,38 @@ function historyMetrics(logs, name = '') {
   out.def = (['first', ...pref].map((id) => out.find((m) => m.id === id)).find(Boolean) || out[0] || {}).id;
   return out;
 }
-function historyChart(metric, onPick) {
+// Hold or slide sideways on a chart to snap to the closest day; vertical drags still scroll the sheet.
+function chartScrub(svg, nearest, onMove, onEnd) {
+  let id = null, on = false, x0 = 0, y0 = 0, x = 0, timer = null, last = null, endedAt = 0;
+  const update = () => { const i = nearest(x); if (i !== last) { last = i; onMove(i); } };
+  const start = () => { on = true; clearTimeout(timer); try { svg.setPointerCapture(id); } catch (_) {} update(); };
+  const stop = () => {
+    clearTimeout(timer);
+    if (on) { endedAt = Date.now(); onEnd(last); }
+    id = null; on = false; last = null;
+  };
+  svg.addEventListener('pointerdown', (e) => {
+    if (id != null || !e.isPrimary || e.button) return;
+    id = e.pointerId; x0 = x = e.clientX; y0 = e.clientY;
+    timer = setTimeout(start, 180);
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    x = e.clientX;
+    if (on) return update();
+    const dx = Math.abs(x - x0), dy = Math.abs(e.clientY - y0);
+    if (Math.max(dx, dy) < 6) return;
+    if (dx > dy) start(); else stop();
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => svg.addEventListener(t, (e) => {
+    // Capturing from a dot also fires lostpointercapture on that dot; only the chart losing it ends the slide.
+    if (e.pointerId === id && (t !== 'lostpointercapture' || e.target === svg)) stop();
+  }));
+  svg.addEventListener('touchmove', (e) => { if (on) { e.preventDefault(); e.stopPropagation(); } }, { passive: false });
+  svg.addEventListener('click', (e) => { if (Date.now() - endedAt < 400) e.stopPropagation(); }, true);
+  svg.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+function historyChart(metric, onPick, onScrub, onScrubEnd) {
   const pts = metric.pts.slice().reverse();
   const W = 320, H = 172, L = 34, R = 14, T = 22, B = 24;
   const xs = pts.map((p) => dateOf(p.key).getTime());
@@ -1686,6 +1717,18 @@ function historyChart(metric, onPick) {
     g.addEventListener('click', () => onPick(p));
     svg.append(g);
   });
+  const guide = el('line', { y1: T - 8, y2: H - B, class: 'hguide' });
+  svg.insertBefore(guide, svg.querySelector('.hdot'));
+  const cxs = xs.map(X);
+  chartScrub(svg, (clientX) => {
+    const box = svg.getBoundingClientRect();
+    const x = ((clientX - box.left) / box.width) * W;
+    return cxs.reduce((a, c, i) => (Math.abs(c - x) < Math.abs(cxs[a] - x) ? i : a), 0);
+  }, (i) => {
+    guide.setAttribute('x1', cxs[i]); guide.setAttribute('x2', cxs[i]);
+    svg.classList.add('scrub');
+    onScrub(pts[i], cxs[i] / W);
+  }, (i) => { svg.classList.remove('scrub'); onScrubEnd(pts[i]); });
   return svg;
 }
 function defaultMetric(metrics) {
@@ -1713,15 +1756,35 @@ function openHistory(ex) {
   const chips = h('div', { class: 'hchips' });
   const rows = h('div', {});
   const show = (m, p) => (m.show ? m.show(p) : `${p.v} ${m.unit}`);
+  const tip = h('div', { class: 'htip' });
+  const headline = (p) => `${fmt(dateOf(p.key), { weekday: 'short', month: 'short', day: 'numeric' })} · ${show(metrics.find((x) => x.id === current), p)}`;
+  const setsOn = (p) => logs.filter((l) => l.key === p.key).flatMap((l) => l.entry.sets.map(doneSummary)).filter(Boolean);
+  const markDot = (p) => chartWrap.querySelectorAll('.hdot').forEach((d) => d.classList.toggle('on', d.dataset.key === p.key));
+  const markRow = (p) => rows.querySelectorAll('.hrow').forEach((r) => r.classList.toggle('on', r.dataset.key === p.key));
   const pick = (p) => {
-    const m = metrics.find((x) => x.id === current);
-    const sets = logs.filter((l) => l.key === p.key).flatMap((l) => l.entry.sets.map(doneSummary)).filter(Boolean);
-    readout.replaceChildren(`${fmt(dateOf(p.key), { weekday: 'short', month: 'short', day: 'numeric' })} · ${show(m, p)}`,
-      ...sets.map((t) => h('div', { class: 'hsets' }, t)));
-    chartWrap.querySelectorAll('.hdot').forEach((d) => d.classList.toggle('on', d.dataset.key === p.key));
-    rows.querySelectorAll('.hrow').forEach((r) => r.classList.toggle('on', r.dataset.key === p.key));
+    readout.style.minHeight = '';
+    readout.replaceChildren(headline(p), ...setsOn(p).map((t) => h('div', { class: 'hsets' }, t)));
+    markDot(p);
+    markRow(p);
     const row = rows.querySelector(`.hrow[data-key="${p.key}"]`);
     if (row) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  // The bubble floats over the box while sliding, so nothing under the finger moves.
+  const scrub = (p, at) => {
+    markDot(p);
+    tip.replaceChildren(headline(p), h('div', { class: 'hsets' }, setsOn(p).join(' / ')));
+    tip.classList.add('on');
+    const wrap = chartWrap.getBoundingClientRect();
+    const half = tip.offsetWidth / 2;
+    tip.style.left = `${Math.max(half, Math.min(wrap.width - half, at * wrap.width))}px`;
+    const room = wrap.top - sheetBody.getBoundingClientRect().top;
+    tip.style.top = `${Math.max(-tip.offsetHeight, -room) + 4}px`;
+  };
+  const scrubEnd = (p) => {
+    tip.classList.remove('on');
+    readout.style.minHeight = `${readout.offsetHeight}px`;
+    readout.textContent = headline(p);
+    markRow(p);
   };
   const draw = () => {
     const from = rangeStart(historyRange);
@@ -1730,8 +1793,9 @@ function openHistory(ex) {
     ranges.replaceChildren(...HISTORY_RANGES.map(([id, label]) => h('button', { class: `hrange${id === historyRange ? ' on' : ''}`, onclick: () => { historyRange = id; draw(); } }, label)));
     const m = metrics.find((x) => x.id === current);
     chips.replaceChildren(...metrics.map((x) => h('button', { class: `hchip${x.id === current ? ' on' : ''}`, onclick: () => { current = x.id; draw(); } }, x.label)));
-    chartWrap.replaceChildren(m && m.pts.length ? historyChart(m, pick) : h('p', { class: 'hint hempty' }, (m && m.msg) || 'No workouts in this range.'));
+    chartWrap.replaceChildren(tip, m && m.pts.length ? historyChart(m, pick, scrub, scrubEnd) : h('p', { class: 'hint hempty' }, (m && m.msg) || 'No workouts in this range.'));
     const last = m && m.pts[0];
+    readout.style.minHeight = '';
     readout.textContent = last ? `Latest · ${show(m, last)}` : '';
   };
   rows.replaceChildren(...logs.map(({ key, day, entry }) => {
