@@ -1532,8 +1532,19 @@ function historyMetrics(logs, name = '') {
     const v = ss.filter((s) => s.reps != null && s.weight != null && load(s) > 0);
     return v.length ? Math.round(v.reduce((a, s) => a + s.sets * s.reps * load(s), 0)) : null;
   }) });
+  // The day's first filled-in set only: one set even when an old "sets" block says 3, and one point per day.
+  const firstSet = (id, label, unit, value) => {
+    const seen = new Set();
+    return { id, label, unit, zero: true, pts: series((ss) => {
+      const v = ss.map(value).find((x) => x > 0);
+      if (v == null || seen.has(curKey)) return null;
+      seen.add(curKey);
+      return r1(v);
+    }) };
+  };
+  const firstVolume = (load) => firstSet('first', 'First set volume', w, (s) => (s.weight == null ? 0 : Math.round(s.reps * load(s))));
   if (kind === 'lift') {
-    metrics.push(volume((s) => s.weight));
+    metrics.push(firstVolume((s) => s.weight), volume((s) => s.weight));
     const e1 = (s) => Math.round(s.reps > 1 ? s.weight * (1 + s.reps / 30) : s.weight);
     metrics.push({ id: 'best', label: 'Best set', unit: w, show: (p) => `≈${p.v} ${w} max (est. 1 rep)`, pts: series((ss) => {
       const v = ss.filter((s) => s.weight > 0 && s.reps > 0).map(e1);
@@ -1545,9 +1556,15 @@ function historyMetrics(logs, name = '') {
     }) });
     metrics.push(totalReps);
   } else if (kind === 'bw') {
-    metrics.push(hasBw ? (() => { const m = volume((s) => bwNow() + (s.weight || 0)); m.pts.forEach((p) => { p.bw = Math.round(bodyweightOn(p.key)); }); m.show = (p) => `${p.v.toLocaleString()} ${w} · using ${p.bw} ${w} bodyweight`; return m; })() : { id: 'volume', label: 'Volume', unit: w, pts: [], msg: 'Add your weight in Profile to see Volume.' });
+    const load = (s) => bwNow() + (s.weight || 0);
+    const withBw = (m) => {
+      if (!hasBw) return { ...m, pts: [], msg: `Add your weight in Profile to see ${m.label}.` };
+      m.pts.forEach((p) => { p.bw = Math.round(bodyweightOn(p.key)); });
+      m.show = (p) => `${p.v.toLocaleString()} ${w} · using ${p.bw} ${w} bodyweight`;
+      return m;
+    };
+    metrics.push(withBw(firstVolume(load)), withBw(volume(load)));
     if (hasBw) {
-      const load = (s) => bwNow() + (s.weight || 0);
       metrics.push({ id: 'strength', label: 'Strength', unit: w, show: (p) => `≈${p.v} ${w} max (est. 1 rep), best set ${p.wt ? `at ${signed(p.wt)} ${w}` : 'at bodyweight'} · using ${p.bw} ${w} bodyweight`, pts: series((ss) => {
         const v = repsRows(ss).filter((s) => load(s) > 0).map((s) => ({ s, e: Math.round(s.reps > 1 ? load(s) * (1 + s.reps / 30) : load(s)) }));
         if (!v.length) return null;
@@ -1567,7 +1584,7 @@ function historyMetrics(logs, name = '') {
       show: (p) => (p.v < 0 ? `assist ${r1(-p.v)} ${w}` : p.v === 0 ? 'bodyweight' : `+${r1(p.v)} ${w}`),
       pts: series((ss) => { const v = ss.filter((s) => s.reps != null).map((s) => s.weight || 0); return v.length ? { v: Math.max(...v), subs: v } : null; }) });
   } else if (kind === 'reps') {
-    metrics.push(totalReps, { id: 'bestreps', label: 'Best set', unit: 'reps', zero: true, pts: series((ss) => {
+    metrics.push(firstSet('first', 'First set reps', 'reps', (s) => s.reps), totalReps, { id: 'bestreps', label: 'Best set', unit: 'reps', zero: true, pts: series((ss) => {
       const v = repsRows(ss).map((s) => s.reps);
       return v.length ? { v: Math.max(...v), subs: v } : null;
     }) });
@@ -1583,11 +1600,13 @@ function historyMetrics(logs, name = '') {
       const v = rows(ss);
       return v.length ? r1(v.reduce((a, s) => a + s.sets * s.units[timeUnit], 0)) : null;
     }) };
+    metrics.push(firstSet('first', 'First set time', timeUnit, (s) => s.units[timeUnit]));
     if (kind === 'hold') metrics.push(total, longest);
     else metrics.push(total);
   }
   const units = [...new Set(parts.flatMap((p) => p.sets.flatMap((s) => Object.keys(s.units))))].filter((u) => u !== timeUnit)
     .sort((a, b) => ((x) => (x < 0 ? 9 : x))(['min', 'mi', 'km', 'm'].indexOf(a)) - ((x) => (x < 0 ? 9 : x))(['min', 'mi', 'km', 'm'].indexOf(b)));
+  if (kind === 'cardio' && units.length) metrics.push(firstSet('first', `First set ${(UNIT_LABELS[units[0]] || units[0]).toLowerCase()}`, units[0], (s) => s.units[units[0]]));
   units.forEach((u) => {
     const sum = SUM_UNITS.has(u);
     metrics.push({ id: `u:${u}`, label: UNIT_LABELS[u] || u, unit: u, zero: sum, pts: series((ss) => {
@@ -1610,7 +1629,7 @@ function historyMetrics(logs, name = '') {
     if (!lastD || (dateOf(todayKey()) - dateOf(lastD)) / 864e5 > 30)
       out.note = `Bodyweight last updated ${lastD ? fmt(dateOf(lastD), { month: 'short', day: 'numeric' }) : 'over a month ago'}. Keep it current so Volume and Strength stay accurate.`;
   }
-  out.def = (pref.map((id) => out.find((m) => m.id === id)).find(Boolean) || out[0] || {}).id;
+  out.def = (['first', ...pref].map((id) => out.find((m) => m.id === id)).find(Boolean) || out[0] || {}).id;
   return out;
 }
 function historyChart(metric, onPick) {
@@ -1671,12 +1690,14 @@ function defaultMetric(metrics) {
   return metrics.def || (metrics[0] || {}).id;
 }
 const HISTORY_RANGES = [['1m', '1M', 1], ['3m', '3M', 3], ['6m', '6M', 6], ['1y', '1Y', 12], ['all', 'All', 0]];
-let historyRange = 'all';
+let historyRange = '1m';
 function rangeStart(id) {
   const r = HISTORY_RANGES.find((x) => x[0] === id);
   if (!r || !r[2]) return '';
   const d = today();
+  const date = d.getDate();
   d.setMonth(d.getMonth() - r[2]);
+  if (d.getDate() !== date) d.setDate(0);
   return keyOf(d);
 }
 function openHistory(ex) {
