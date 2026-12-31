@@ -1692,7 +1692,7 @@ function defaultMetric(metrics) {
   return metrics.def || (metrics[0] || {}).id;
 }
 const HISTORY_RANGES = [['1m', '1M', 1], ['3m', '3M', 3], ['6m', '6M', 6], ['1y', '1Y', 12], ['all', 'All', 0]];
-let historyRange = '1m';
+let historyRange = '3m';
 function rangeStart(id) {
   const r = HISTORY_RANGES.find((x) => x[0] === id);
   if (!r || !r[2]) return '';
