@@ -1584,7 +1584,9 @@ function historyMetrics(logs, name = '') {
       show: (p) => (p.v < 0 ? `assist ${r1(-p.v)} ${w}` : p.v === 0 ? 'bodyweight' : `+${r1(p.v)} ${w}`),
       pts: series((ss) => { const v = ss.filter((s) => s.reps != null).map((s) => s.weight || 0); return v.length ? { v: Math.max(...v), subs: v } : null; }) });
   } else if (kind === 'reps') {
-    metrics.push(firstSet('first', 'First set reps', 'reps', (s) => s.reps), totalReps, { id: 'bestreps', label: 'Best set', unit: 'reps', zero: true, pts: series((ss) => {
+    const leveled = parts.some((p) => p.sets.some((s) => s.reps > 0 && s.units.level > 0));
+    metrics.push(leveled ? firstSet('first', 'First set volume', 'reps × level', (s) => s.reps * (s.units.level || 0))
+      : firstSet('first', 'First set reps', 'reps', (s) => s.reps), totalReps, { id: 'bestreps', label: 'Best set', unit: 'reps', zero: true, pts: series((ss) => {
       const v = repsRows(ss).map((s) => s.reps);
       return v.length ? { v: Math.max(...v), subs: v } : null;
     }) });
